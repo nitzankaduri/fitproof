@@ -1,5 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  isPostgresConfigured,
+  readPostgresDatabase,
+  syncPostgresDatabase,
+} from "./db";
 import { CURRENT_SCHEMA_VERSION, INITIAL_SEED_DATA } from "./seed";
 import type { FitProofDatabase, FitReview, Product } from "./types";
 
@@ -38,12 +43,27 @@ async function atomicWrite(db: FitProofDatabase): Promise<void> {
 }
 
 export async function readDatabase(): Promise<FitProofDatabase> {
+  if (isPostgresConfigured()) {
+    return readPostgresDatabase();
+  }
   return ensureSeeded();
 }
 
 export async function updateDatabase<T>(
   mutator: (db: FitProofDatabase) => T | Promise<T>
 ): Promise<T> {
+  if (isPostgresConfigured()) {
+    let result!: T;
+    writeQueue = writeQueue.then(async () => {
+      const prev = await readPostgresDatabase();
+      const next = structuredClone(prev);
+      result = await mutator(next);
+      await syncPostgresDatabase(prev, next);
+    });
+    await writeQueue;
+    return result;
+  }
+
   let result!: T;
   writeQueue = writeQueue.then(async () => {
     const db = await ensureSeeded();
