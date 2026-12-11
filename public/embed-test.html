@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shopify Custom Liquid Host Test — FitProof Embed</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Georgia, serif;
+        background: #f2efe9;
+        color: #1f1e1b;
+        padding: 40px 20px;
+      }
+      .host-container {
+        max-width: 960px;
+        margin: 0 auto;
+        background: #ffffff;
+        padding: 32px;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+      }
+      .host-banner {
+        background: #1f1e1b;
+        color: #f8f7f4;
+        padding: 10px 16px;
+        border-radius: 8px;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="host-container">
+      <div class="host-banner">
+        Simulated Shopify Storefront Theme (Serif CSS) — Testing Shadow DOM isolation of <code>/embed.js</code>
+      </div>
+      <h1>Third-Party Product Page</h1>
+      <p>
+        Mounted using the Shopify Custom Liquid snippet (<code>&lt;div id="fitproof-widget" data-product-id="..."&gt;&lt;/div&gt;</code>):
+      </p>
+
+      <div id="fitproof-widget" data-product-id="essential-heavyweight-hoodie"></div>
+    </div>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var pid = params.get("productId");
+        if (pid) {
+          document.getElementById("fitproof-widget").setAttribute("data-product-id", pid);
+        }
+        var s = document.createElement("script");
+        s.src = "/embed.js";
+        s.async = true;
+        document.body.appendChild(s);
+      })();
+    </script>
+  </body>
+</html>
