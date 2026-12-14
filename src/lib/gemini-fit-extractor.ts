@@ -4,7 +4,10 @@ import { GoogleGenAI, Type, type Part } from "@google/genai";
 import type { FitRating } from "./types";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
-export const FALLBACK_GEMINI_MODEL = "gemini-3.8-flash";
+export const FALLBACK_GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+] as const;
 
 export interface GeminiFitExtraction {
   heightCm: number | null;
@@ -13,6 +16,7 @@ export interface GeminiFitExtraction {
   fitFeedback: FitRating;
   visualFitNotes: string | null;
   modelUsed: string;
+  modelVersion: string;
 }
 
 const VALID_FIT_FEEDBACK = new Set<FitRating>([
@@ -23,10 +27,7 @@ const VALID_FIT_FEEDBACK = new Set<FitRating>([
 
 function getModelCandidates(): string[] {
   const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-  if (primary === FALLBACK_GEMINI_MODEL) {
-    return [primary];
-  }
-  return [primary, FALLBACK_GEMINI_MODEL];
+  return Array.from(new Set([primary, ...FALLBACK_GEMINI_MODELS]));
 }
 
 function shouldFallbackModel(error: unknown): boolean {
@@ -52,6 +53,9 @@ function shouldFallbackModel(error: unknown): boolean {
     "unavailable",
     "overloaded",
     "unsupported",
+    "deadline",
+    "504",
+    "503",
     "timeout",
     "aborted",
     "abort",
@@ -236,6 +240,9 @@ export async function extractFitWithGemini(input: {
           ? (parsed.fitFeedback as FitRating)
           : "True to Size";
 
+      const modelVersion = response.modelVersion?.trim() || model;
+      console.info(`[FitProof Gemini] Extracted fit data using model=${model} modelVersion=${modelVersion}`);
+
       return {
         heightCm,
         weightKg,
@@ -243,6 +250,7 @@ export async function extractFitWithGemini(input: {
         fitFeedback,
         visualFitNotes: parsed.visualFitNotes?.trim() || null,
         modelUsed: model,
+        modelVersion,
       };
     } catch (error) {
       const hasMore = i < models.length - 1;

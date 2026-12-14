@@ -443,7 +443,7 @@ async function enrichCandidate(
   );
 
   return {
-    modelUsed: geminiResult.modelUsed,
+    modelUsed: geminiResult.modelVersion || geminiResult.modelUsed,
     candidate: {
       ...candidate,
       heightCm,
@@ -452,6 +452,7 @@ async function enrichCandidate(
       fitScore,
       fitFeedback,
       visualFitNotes: geminiResult.visualFitNotes,
+      modelVersion: geminiResult.modelVersion,
       confidence,
       warnings,
     },

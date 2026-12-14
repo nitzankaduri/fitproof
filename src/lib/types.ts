@@ -77,6 +77,7 @@ export interface ParsedReviewCandidate {
   comment: string;
   photoUrl: string | null;
   visualFitNotes?: string | null;
+  modelVersion?: string | null;
   confidence: "high" | "medium" | "low";
   warnings: string[];
 }
