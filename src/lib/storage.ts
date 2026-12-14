@@ -14,8 +14,8 @@ const DB_PATH = path.join(DATA_DIR, "fitproof-db.json");
 let writeQueue: Promise<void> = Promise.resolve();
 
 async function ensureSeeded(): Promise<FitProofDatabase> {
-  await mkdir(DATA_DIR, { recursive: true });
   try {
+    await mkdir(DATA_DIR, { recursive: true });
     const raw = await readFile(DB_PATH, "utf-8");
     const parsed = JSON.parse(raw) as FitProofDatabase;
     if (
@@ -31,7 +31,11 @@ async function ensureSeeded(): Promise<FitProofDatabase> {
   }
 
   const seeded = structuredClone(INITIAL_SEED_DATA);
-  await atomicWrite(seeded);
+  try {
+    await atomicWrite(seeded);
+  } catch {
+    // Serverless read-only filesystem fallback
+  }
   return seeded;
 }
 

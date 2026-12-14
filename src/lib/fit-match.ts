@@ -88,15 +88,16 @@ function mapSizeToAvailable(
   availableSizes: SizeCode[]
 ): SizeCode {
   const pool = availableSizes.length > 0 ? availableSizes : DEFAULT_SIZES;
-  if (pool.includes(targetSize)) return targetSize;
+  const normalizedTarget = String(targetSize || "M").trim().toUpperCase();
+  const exactPoolMatch = pool.find((s) => s.toUpperCase() === normalizedTarget);
+  if (exactPoolMatch) return exactPoolMatch;
 
-  const targetIdx = FULL_SIZE_LADDER.indexOf(targetSize.toUpperCase());
+  const targetIdx = FULL_SIZE_LADDER.indexOf(normalizedTarget);
   if (targetIdx === -1) {
-    return pool[Math.floor(pool.length / 2)] ?? targetSize;
+    return pool[Math.floor(pool.length / 2)] ?? normalizedTarget;
   }
 
-  // Find closest size in pool along standard ladder
-  let best = pool[0];
+  let best: SizeCode | null = null;
   let bestDiff = Number.POSITIVE_INFINITY;
   for (const s of pool) {
     const idx = FULL_SIZE_LADDER.indexOf(s.toUpperCase());
@@ -108,7 +109,13 @@ function mapSizeToAvailable(
       }
     }
   }
-  return best;
+  if (best) return best;
+
+  const proportionalIdx = Math.min(
+    pool.length - 1,
+    Math.max(0, Math.round((targetIdx / (FULL_SIZE_LADDER.length - 1)) * (pool.length - 1)))
+  );
+  return pool[proportionalIdx] ?? pool[0];
 }
 
 function shiftSize(
@@ -200,9 +207,11 @@ export function computeProductStats(
 export function calculateFitMatch(
   reviews: FitReview[],
   availableSizes: SizeCode[],
-  heightCm: number,
-  weightKg: number
+  rawHeightCm: number,
+  rawWeightKg: number
 ): FitMatchResult {
+  const heightCm = Number.isFinite(rawHeightCm) ? rawHeightCm : 176;
+  const weightKg = Number.isFinite(rawWeightKg) ? rawWeightKg : 73;
   const overallStats = computeProductStats(reviews, availableSizes);
   const sizePool = availableSizes.length > 0 ? availableSizes : DEFAULT_SIZES;
 

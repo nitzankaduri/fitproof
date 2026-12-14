@@ -326,8 +326,8 @@
       loading: true,
       error: null,
       data: null,
-      heightCm: "",
-      weightKg: "",
+      heightCm: "176",
+      weightKg: "73",
       onlyMatches: false,
       lightboxPhoto: null,
       showAddModal: false,
@@ -463,38 +463,40 @@
         html += "</div>";
       }
 
-      // Body-match controls
-      html += "<div class='fp-controls'>";
-      html +=
-        "<label class='fp-field'>Height (cm)<input class='fp-input' id='fp-h' type='number' min='120' max='230' placeholder='e.g. 176' value='" +
-        escapeHtml(state.heightCm) +
-        "' /></label>";
-      html +=
-        "<label class='fp-field'>Weight (kg)<input class='fp-input' id='fp-w' type='number' min='35' max='220' placeholder='e.g. 73' value='" +
-        escapeHtml(state.weightKg) +
-        "' /></label>";
-      html +=
-        "<button type='button' id='fp-toggle-match' class='fp-btn " +
-        (state.onlyMatches ? "active" : "") +
-        "'>" +
-        (state.onlyMatches
-          ? "Showing Body Matches (" + bodyMatch.matches.length + ")"
-          : "Filter to My Build (±5cm / ±6kg)") +
-        "</button>";
-      if (state.heightCm || state.weightKg || state.onlyMatches) {
-        html += "<button type='button' id='fp-reset' class='fp-btn'>Reset</button>";
-      }
-      html += "</div>";
-
-      if (bodyMatch.active && bodyMatch.recText) {
+      if (bodyMatch.recText) {
         html +=
-          "<div class='fp-rec'>" +
+          "<div class='fp-rec' id='fp-rec-banner'>" +
           (bodyMatch.tierLabel
             ? "<strong>[" + escapeHtml(bodyMatch.tierLabel) + "]</strong> "
             : "") +
           escapeHtml(bodyMatch.recText) +
           "</div>";
       }
+
+      // Body-match sliders & controls
+      html += "<div class='fp-controls'>";
+      html +=
+        "<label class='fp-field'>Height (cm)<input class='fp-input' id='fp-h' type='number' min='145' max='205' value='" +
+        escapeHtml(state.heightCm) +
+        "' /><input id='fp-h-range' type='range' min='150' max='200' value='" +
+        escapeHtml(state.heightCm || "176") +
+        "' /></label>";
+      html +=
+        "<label class='fp-field'>Weight (kg)<input class='fp-input' id='fp-w' type='number' min='42' max='125' value='" +
+        escapeHtml(state.weightKg) +
+        "' /><input id='fp-w-range' type='range' min='45' max='115' value='" +
+        escapeHtml(state.weightKg || "73") +
+        "' /></label>";
+      html +=
+        "<button type='button' id='fp-toggle-match' class='fp-btn " +
+        (state.onlyMatches ? "active" : "") +
+        "'>" +
+        (state.onlyMatches
+          ? "Showing Best Matches (" + displayed.length + ")"
+          : "Filter to My Build (±5cm / ±6kg)") +
+        "</button>";
+      html += "<button type='button' id='fp-reset' class='fp-btn'>Reset</button>";
+      html += "</div>";
 
       // Reviews Grid
       if (displayed.length === 0) {
@@ -628,10 +630,51 @@
       // Bind DOM listeners inside Shadow Root
       var hEl = shadow.getElementById("fp-h");
       var wEl = shadow.getElementById("fp-w");
+      var hRange = shadow.getElementById("fp-h-range");
+      var wRange = shadow.getElementById("fp-w-range");
+      var recBanner = shadow.getElementById("fp-rec-banner");
       var toggleEl = shadow.getElementById("fp-toggle-match");
       var resetEl = shadow.getElementById("fp-reset");
       var openAddEl = shadow.getElementById("fp-open-add");
 
+      function updateBannerLive() {
+        var nextMatch = computeBodyMatch(
+          reviews,
+          state.heightCm,
+          state.weightKg,
+          product.availableSizes || ["XS", "S", "M", "L", "XL"],
+          stats
+        );
+        if (recBanner && nextMatch.recText) {
+          recBanner.innerHTML =
+            (nextMatch.tierLabel
+              ? "<strong>[" + escapeHtml(nextMatch.tierLabel) + "]</strong> "
+              : "") + escapeHtml(nextMatch.recText);
+        }
+      }
+
+      if (hRange) {
+        hRange.addEventListener("input", function (ev) {
+          state.heightCm = ev.target.value;
+          if (hEl) hEl.value = ev.target.value;
+          updateBannerLive();
+        });
+        hRange.addEventListener("change", function (ev) {
+          state.heightCm = ev.target.value;
+          render();
+        });
+      }
+      if (wRange) {
+        wRange.addEventListener("input", function (ev) {
+          state.weightKg = ev.target.value;
+          if (wEl) wEl.value = ev.target.value;
+          updateBannerLive();
+        });
+        wRange.addEventListener("change", function (ev) {
+          state.weightKg = ev.target.value;
+          render();
+        });
+      }
       if (hEl) {
         hEl.addEventListener("change", function (ev) {
           state.heightCm = ev.target.value;
@@ -652,8 +695,8 @@
       }
       if (resetEl) {
         resetEl.addEventListener("click", function () {
-          state.heightCm = "";
-          state.weightKg = "";
+          state.heightCm = "176";
+          state.weightKg = "73";
           state.onlyMatches = false;
           render();
         });
