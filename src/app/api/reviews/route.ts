@@ -25,6 +25,7 @@ interface CreateReviewPayload {
   weightKg?: number | null;
   comment?: string;
   photoUrl?: string | null;
+  visualFitNotes?: string | null;
   source?: "seed" | "widget" | "imported";
 }
 
@@ -135,6 +136,7 @@ export async function POST(request: Request) {
           item.comment?.trim() ||
           `Bought size ${sizeBought} — ${fitFeedback.toLowerCase()}.`,
         photoUrl: sanitizePhotoUrl(item.photoUrl),
+        visualFitNotes: item.visualFitNotes?.trim() || null,
         verifiedBuyer: true,
         createdAt: new Date().toISOString(),
         source: item.source ?? "widget",

@@ -1,3 +1,4 @@
+import { extractFitWithGemini } from "./gemini-fit-extractor";
 import type { FitRating, FitScore, ParsedReviewCandidate, SizeCode } from "./types";
 
 const SIZE_WORD_MAP: Record<string, string> = {
@@ -373,132 +374,128 @@ export function splitInputIntoReviewLines(rawInput: string): string[] {
     .filter((l) => l.length > 0);
 }
 
-interface GeminiParsedItem {
-  author_name?: string;
-  rating?: number | null;
-  height_cm?: number | null;
-  weight_kg?: number | null;
-  size?: string | null;
-  fit_score?: number;
-  comment?: string;
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+
+  async function runWorker() {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(limit, Math.max(1, items.length)) },
+    () => runWorker()
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+async function enrichCandidate(
+  candidate: ParsedReviewCandidate,
+  rawTextForAi: string
+): Promise<{ candidate: ParsedReviewCandidate; modelUsed: string | null }> {
+  const hasPhoto = Boolean(candidate.photoUrl);
+  const missingStructuredFields =
+    candidate.sizeBought === null ||
+    candidate.heightCm === null ||
+    candidate.weightKg === null ||
+    candidate.warnings.some((w) => w.includes("Defaulted fit"));
+
+  // Deterministic regex/field parsing suffices for structured reviews without images
+  if (!hasPhoto && !missingStructuredFields) {
+    return { candidate, modelUsed: null };
+  }
+
+  const geminiResult = await extractFitWithGemini({
+    reviewText: rawTextForAi,
+    photoUrl: candidate.photoUrl,
+  });
+
+  if (!geminiResult) {
+    return { candidate, modelUsed: null };
+  }
+
+  const heightCm = candidate.heightCm ?? geminiResult.heightCm;
+  const weightKg = candidate.weightKg ?? geminiResult.weightKg;
+  const sizeBought =
+    candidate.sizeBought ??
+    normalizeSize(geminiResult.sizePurchased) ??
+    geminiResult.sizePurchased;
+  const fitFeedback =
+    candidate.warnings.some((w) => w.includes("Defaulted fit")) || hasPhoto
+      ? geminiResult.fitFeedback
+      : candidate.fitFeedback;
+  const fitScore = fitRatingToScore(fitFeedback);
+
+  const { confidence, warnings } = buildWarnings(
+    heightCm,
+    weightKg,
+    sizeBought,
+    true
+  );
+
+  return {
+    modelUsed: geminiResult.modelUsed,
+    candidate: {
+      ...candidate,
+      heightCm,
+      weightKg,
+      sizeBought,
+      fitScore,
+      fitFeedback,
+      visualFitNotes: geminiResult.visualFitNotes,
+      confidence,
+      warnings,
+    },
+  };
 }
 
 export async function parseReviewsBatch(
   rawInput: string,
   isCsv = false
-): Promise<{ parserMode: "csv-columns" | "gemini" | "regex-fallback"; parsed: ParsedReviewCandidate[] }> {
+): Promise<{ parserMode: string; parsed: ParsedReviewCandidate[] }> {
+  let baseCandidates: ParsedReviewCandidate[];
+  let baseMode = "regex-fallback";
+
   if (isCsv) {
     const csvParsed = parseStructuredCsv(rawInput);
     if (csvParsed && csvParsed.length > 0) {
-      return {
-        parserMode: "csv-columns",
-        parsed: csvParsed.slice(0, 100),
-      };
+      baseCandidates = csvParsed.slice(0, 100);
+      baseMode = "csv-columns";
+    } else {
+      const lines = splitInputIntoReviewLines(rawInput).slice(0, 50);
+      baseCandidates = lines.map((line, idx) => regexParseReviewLine(line, idx));
     }
+  } else {
+    const lines = splitInputIntoReviewLines(rawInput).slice(0, 50);
+    baseCandidates = lines.map((line, idx) => regexParseReviewLine(line, idx));
   }
 
-  const lines = splitInputIntoReviewLines(rawInput).slice(0, 50);
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const enriched = await mapWithConcurrency(
+    baseCandidates,
+    4,
+    async (candidate) => enrichCandidate(candidate, candidate.originalText)
+  );
 
-  if (apiKey && lines.length > 0) {
-    try {
-      const prompt = [
-        "Extract structured sizing data from each e-commerce apparel review below.",
-        "Return a JSON array with exactly one object per input review in the same order.",
-        "Each object must have keys:",
-        '- "author_name": string (use name if present, else "Shopper #N")',
-        '- "rating": integer 1-5 (default 5 if not stated)',
-        '- "height_cm": integer or null (convert feet/inches or meters to cm; null if absent)',
-        '- "weight_kg": integer or null (convert lbs to kg; null if absent)',
-        '- "size": size string like "XS", "S", "M", "L", "XL", or null',
-        '- "fit_score": -1 (Runs Small), 0 (True to Size), or 1 (Runs Large)',
-        '- "comment": concise cleaned review text',
-        "",
-        "Input reviews:",
-        ...lines.map((l, idx) => `${idx + 1}. ${l}`),
-      ].join("\n");
-
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          apiKey
-        )}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.1,
-            },
-          }),
-          signal: AbortSignal.timeout(12000),
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof rawJson === "string") {
-          const parsedArray = JSON.parse(rawJson) as GeminiParsedItem[];
-          if (Array.isArray(parsedArray) && parsedArray.length === lines.length) {
-            const mapped = lines.map((originalText, idx): ParsedReviewCandidate => {
-              const item = parsedArray[idx] ?? {};
-              const fallback = regexParseReviewLine(originalText, idx);
-              const heightCm =
-                typeof item.height_cm === "number" && Number.isFinite(item.height_cm)
-                  ? Math.round(item.height_cm)
-                  : fallback.heightCm;
-              const weightKg =
-                typeof item.weight_kg === "number" && Number.isFinite(item.weight_kg)
-                  ? Math.round(item.weight_kg)
-                  : fallback.weightKg;
-              const sizeBought = normalizeSize(item.size) ?? fallback.sizeBought;
-              const fitScore: FitScore =
-                item.fit_score === -1 || item.fit_score === 0 || item.fit_score === 1
-                  ? item.fit_score
-                  : fallback.fitScore;
-              const rating =
-                typeof item.rating === "number" && item.rating >= 1 && item.rating <= 5
-                  ? Math.round(item.rating)
-                  : fallback.rating;
-
-              const { confidence, warnings } = buildWarnings(
-                heightCm,
-                weightKg,
-                sizeBought,
-                true
-              );
-
-              return {
-                id: `parsed-${Date.now()}-${idx}`,
-                originalText,
-                authorName: item.author_name?.trim() || fallback.authorName,
-                rating,
-                heightCm,
-                weightKg,
-                sizeBought,
-                fitScore,
-                fitFeedback: scoreToFitRating(fitScore),
-                comment: item.comment?.trim() || fallback.comment,
-                photoUrl: null,
-                confidence,
-                warnings,
-              };
-            });
-
-            return { parserMode: "gemini", parsed: mapped };
-          }
-        }
-      }
-    } catch {
-      // Fallback cleanly to deterministic parser
-    }
-  }
+  const modelsUsed = Array.from(
+    new Set(
+      enriched
+        .map((e) => e.modelUsed)
+        .filter((m): m is string => Boolean(m))
+    )
+  );
 
   return {
-    parserMode: "regex-fallback",
-    parsed: lines.map((line, idx) => regexParseReviewLine(line, idx)),
+    parserMode: modelsUsed.length > 0 ? modelsUsed.join(" + ") : baseMode,
+    parsed: enriched.map((e) => e.candidate),
   };
 }
 
@@ -517,7 +514,7 @@ export function normalizeProductHandle(raw?: string | null): string {
 }
 
 export async function parseLooxCsv(csvText: string): Promise<{
-  parserMode: "gemini" | "regex-fallback";
+  parserMode: string;
   items: LooxParsedItem[];
 }> {
   const rows = parseCsvTable(csvText);
@@ -534,24 +531,21 @@ export async function parseLooxCsv(csvText: string): Promise<{
   const dateCol = findColumnIndex(headers, ["date", "created_at", "timestamp"]);
 
   const dataRows = rows.slice(1, 101);
-  const reviewTexts = dataRows.map((cells) => {
+
+  const preParsed = dataRows.map((cells, idx) => {
     const body = reviewCol !== -1 ? cells[reviewCol] : "";
-    return body || cells.filter(Boolean).join(" ");
-  });
+    const textForExtract = body || cells.filter(Boolean).join(" ");
+    const deterministic = regexParseReviewLine(textForExtract, idx);
 
-  // Extract sizeBought, heightCm, weightKg, and fitFeedback via Gemini (if key set) or regex fallback
-  const extracted = await parseReviewsBatch(reviewTexts.join("\n"), false);
-  const effectiveMode: "gemini" | "regex-fallback" =
-    extracted.parserMode === "gemini" ? "gemini" : "regex-fallback";
-
-  const items: LooxParsedItem[] = dataRows.map((cells, idx) => {
-    const parsedText = extracted.parsed[idx] ?? regexParseReviewLine(reviewTexts[idx] ?? "", idx);
-    const nickname = (nicknameCol !== -1 ? cells[nicknameCol] : "")?.trim() || parsedText.authorName;
-    const rawRating = ratingCol !== -1 ? Number.parseFloat(cells[ratingCol] ?? "") : NaN;
+    const nickname =
+      (nicknameCol !== -1 ? cells[nicknameCol] : "")?.trim() ||
+      deterministic.authorName;
+    const rawRating =
+      ratingCol !== -1 ? Number.parseFloat(cells[ratingCol] ?? "") : NaN;
     const rating =
       Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5
         ? Math.round(rawRating)
-        : parsedText.rating;
+        : deterministic.rating;
 
     const rawPhoto = (photoCol !== -1 ? cells[photoCol] : "")?.trim() ?? "";
     const photoUrl =
@@ -565,17 +559,47 @@ export async function parseLooxCsv(csvText: string): Promise<{
     const productHandle = normalizeProductHandle(rawHandle);
     const rawDate = (dateCol !== -1 ? cells[dateCol] : "")?.trim() || null;
 
-    return {
-      ...parsedText,
+    const base: LooxParsedItem = {
+      ...deterministic,
       id: `loox-${Date.now()}-${idx}`,
       authorName: nickname,
       rating,
-      comment: (reviewCol !== -1 ? cells[reviewCol] : "")?.trim() || parsedText.comment,
+      comment: body?.trim() || deterministic.comment,
       photoUrl,
       productHandle,
       reviewDate: rawDate,
     };
+
+    return { base, textForExtract };
   });
 
-  return { parserMode: effectiveMode, items };
+  const enriched = await mapWithConcurrency(
+    preParsed,
+    4,
+    async ({ base, textForExtract }) => {
+      const res = await enrichCandidate(base, textForExtract);
+      return {
+        modelUsed: res.modelUsed,
+        item: {
+          ...base,
+          ...res.candidate,
+          productHandle: base.productHandle,
+          reviewDate: base.reviewDate,
+        } satisfies LooxParsedItem,
+      };
+    }
+  );
+
+  const modelsUsed = Array.from(
+    new Set(
+      enriched
+        .map((e) => e.modelUsed)
+        .filter((m): m is string => Boolean(m))
+    )
+  );
+
+  return {
+    parserMode: modelsUsed.length > 0 ? modelsUsed.join(" + ") : "regex-fallback",
+    items: enriched.map((e) => e.item),
+  };
 }

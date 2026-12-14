@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as ImportLooxRequest;
     const dbSnapshot = await readDatabase();
 
-    let parserMode: "gemini" | "regex-fallback" = "regex-fallback";
+    let parserMode = "regex-fallback";
     let items: LooxParsedItem[] = Array.isArray(body.items) ? body.items : [];
 
     if (items.length === 0) {
@@ -195,6 +195,7 @@ export async function POST(request: Request) {
                 : null,
             comment: item.comment?.trim() || `Bought size ${sizeBought}.`,
             photoUrl: sanitizePhoto(item.photoUrl),
+            visualFitNotes: item.visualFitNotes?.trim() || null,
             verifiedBuyer: true,
             createdAt,
             source: "imported",

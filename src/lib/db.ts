@@ -60,10 +60,13 @@ async function initSchemaAndSeed(): Promise<void> {
         weight_kg INTEGER,
         comment TEXT NOT NULL,
         photo_url TEXT,
+        visual_fit_notes TEXT,
         verified_buyer BOOLEAN NOT NULL DEFAULT TRUE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         source TEXT NOT NULL DEFAULT 'widget'
       );
+
+      ALTER TABLE reviews ADD COLUMN IF NOT EXISTS visual_fit_notes TEXT;
 
       CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON reviews(product_id);
 
@@ -154,7 +157,7 @@ export async function readPostgresDatabase(): Promise<FitProofDatabase> {
        FROM products ORDER BY created_at ASC`
     ),
     pool.query(
-      `SELECT id, product_id, sku, author_name, rating, size_bought, fit_feedback, height_cm, weight_kg, comment, photo_url, verified_buyer, created_at, source
+      `SELECT id, product_id, sku, author_name, rating, size_bought, fit_feedback, height_cm, weight_kg, comment, photo_url, visual_fit_notes, verified_buyer, created_at, source
        FROM reviews ORDER BY created_at DESC`
     ),
     pool.query<{ payload: AnalyticsState }>(
@@ -188,6 +191,7 @@ export async function readPostgresDatabase(): Promise<FitProofDatabase> {
     weightKg: row.weight_kg === null ? null : Number(row.weight_kg),
     comment: row.comment,
     photoUrl: row.photo_url ?? null,
+    visualFitNotes: row.visual_fit_notes ?? null,
     verifiedBuyer: Boolean(row.verified_buyer),
     createdAt: new Date(row.created_at).toISOString(),
     source: row.source,
@@ -244,8 +248,8 @@ export async function syncPostgresDatabase(
   for (const r of next.reviews) {
     if (!prevRevIds.has(r.id)) {
       await pool.query(
-        `INSERT INTO reviews (id, product_id, sku, author_name, rating, size_bought, fit_feedback, height_cm, weight_kg, comment, photo_url, verified_buyer, created_at, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        `INSERT INTO reviews (id, product_id, sku, author_name, rating, size_bought, fit_feedback, height_cm, weight_kg, comment, photo_url, visual_fit_notes, verified_buyer, created_at, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (id) DO NOTHING`,
         [
           r.id,
@@ -259,6 +263,7 @@ export async function syncPostgresDatabase(
           r.weightKg,
           r.comment,
           r.photoUrl,
+          r.visualFitNotes ?? null,
           r.verifiedBuyer,
           r.createdAt,
           r.source,

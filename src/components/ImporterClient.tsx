@@ -90,9 +90,7 @@ export function ImporterClient({
   const [looxFileName, setLooxFileName] = useState<string | null>(null);
   const [looxItems, setLooxItems] = useState<LooxParsedItem[]>([]);
   const [looxGroups, setLooxGroups] = useState<LooxGroupSummary[]>([]);
-  const [looxParserMode, setLooxParserMode] = useState<
-    "gemini" | "regex-fallback" | null
-  >(null);
+  const [looxParserMode, setLooxParserMode] = useState<string | null>(null);
   const [looxResult, setLooxResult] = useState<{
     importedReviewsCount: number;
     createdProducts: Product[];
@@ -102,9 +100,7 @@ export function ImporterClient({
   const [rawText, setRawText] = useState(SAMPLE_STANDARD_CSV);
   const [isCsv, setIsCsv] = useState(true);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [parserMode, setParserMode] = useState<
-    "csv-columns" | "gemini" | "regex-fallback" | null
-  >(null);
+  const [parserMode, setParserMode] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<ParsedReviewCandidate[]>([]);
   const [publishedCount, setPublishedCount] = useState<number | null>(null);
 
@@ -143,7 +139,7 @@ export function ImporterClient({
       });
 
       const payload = (await response.json()) as {
-        parserMode?: "gemini" | "regex-fallback";
+        parserMode?: string;
         items?: LooxParsedItem[];
         groups?: LooxGroupSummary[];
         error?: string;
@@ -238,7 +234,7 @@ export function ImporterClient({
       });
 
       const payload = (await response.json()) as {
-        parserMode?: "csv-columns" | "gemini" | "regex-fallback";
+        parserMode?: string;
         parsed?: ParsedReviewCandidate[];
         error?: string;
       };
@@ -305,6 +301,7 @@ export function ImporterClient({
         fitFeedback: row.fitFeedback,
         comment: row.comment,
         photoUrl: row.photoUrl,
+        visualFitNotes: row.visualFitNotes ?? null,
         source: "imported" as const,
       }));
 
@@ -494,9 +491,9 @@ export function ImporterClient({
               {looxParserMode && (
                 <span className="rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-700 ring-1 ring-stone-200">
                   Extractor:{" "}
-                  {looxParserMode === "gemini"
-                    ? "Gemini AI API"
-                    : "Smart Regex + Unit Converter"}
+                  {looxParserMode === "regex-fallback"
+                    ? "Smart Regex + Unit Converter"
+                    : `Gemini Multimodal (${looxParserMode})`}
                 </span>
               )}
             </div>
@@ -611,6 +608,11 @@ export function ImporterClient({
                             <p className="mt-1 line-clamp-2 text-[11px] text-stone-500">
                               {row.comment}
                             </p>
+                            {row.visualFitNotes && (
+                              <p className="mt-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-800">
+                                AI Fit Note: {row.visualFitNotes}
+                              </p>
+                            )}
                           </td>
                           <td className="py-2.5 pr-2 font-mono text-xs">
                             {row.rating}★
@@ -921,6 +923,11 @@ export function ImporterClient({
                             <p className="mt-1 line-clamp-2 text-[11px] text-stone-500">
                               {row.comment}
                             </p>
+                            {row.visualFitNotes && (
+                              <p className="mt-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-800">
+                                AI Fit Note: {row.visualFitNotes}
+                              </p>
+                            )}
                             {!row.sizeBought && (
                               <span className="mt-1 inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
                                 <AlertTriangle className="h-3 w-3" />

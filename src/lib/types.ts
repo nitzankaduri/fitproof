@@ -30,6 +30,7 @@ export interface FitReview {
   weightKg: number | null;
   comment: string;
   photoUrl: string | null;
+  visualFitNotes?: string | null;
   verifiedBuyer: boolean;
   createdAt: string;
   source: "seed" | "widget" | "imported";
@@ -75,6 +76,7 @@ export interface ParsedReviewCandidate {
   fitFeedback: FitRating;
   comment: string;
   photoUrl: string | null;
+  visualFitNotes?: string | null;
   confidence: "high" | "medium" | "low";
   warnings: string[];
 }
