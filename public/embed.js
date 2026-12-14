@@ -366,7 +366,9 @@
       );
 
       var displayed =
-        state.onlyMatches && bodyMatch.active ? bodyMatch.matches : reviews;
+        state.onlyMatches && bodyMatch.active && bodyMatch.matches.length > 0
+          ? bodyMatch.matches
+          : reviews;
       var photoReviews = reviews.filter(function (r) {
         return Boolean(r.photoUrl);
       });

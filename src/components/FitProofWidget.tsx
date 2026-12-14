@@ -98,7 +98,17 @@ export function FitProofWidget({
   // Show ALL reviews by default (highlighting matches first), or strictly filter when toggle is ON
   const displayedReviews = useMemo(() => {
     if (onlyBodyMatches) {
-      return matchResult.matches;
+      if (matchResult.matches.length > 0) {
+        return matchResult.matches;
+      }
+      const bodyTagged = reviews
+        .filter((r) => Boolean(matchResult.matchMetaById[r.id]))
+        .sort(
+          (a, b) =>
+            (matchResult.matchMetaById[b.id]?.similarityScore ?? 0) -
+            (matchResult.matchMetaById[a.id]?.similarityScore ?? 0)
+        );
+      return bodyTagged.length > 0 ? bodyTagged : reviews;
     }
     const exactIds = new Set(matchResult.matches.map((m) => m.id));
     const exactOrdered = matchResult.matches;
@@ -431,22 +441,10 @@ export function FitProofWidget({
         {displayedReviews.length === 0 ? (
           <div className="rounded-xl border border-dashed border-stone-200 py-10 text-center">
             <p className="text-sm font-medium text-stone-700">
-              {onlyBodyMatches
-                ? "No reviews match this exact height/weight range."
-                : "No reviews for this product yet."}
+              Be the first to share a verified fit review for this product.
             </p>
             <p className="mt-1 text-xs text-stone-500">
-              {onlyBodyMatches ? (
-                <button
-                  type="button"
-                  onClick={() => setOnlyBodyMatches(false)}
-                  className="font-semibold text-emerald-700 underline"
-                >
-                  Show all {reviews.length} reviews
-                </button>
-              ) : (
-                "Add a review above or bulk import from CSV."
-              )}
+              Use the Smart Fit Estimate above or add your own review to help future shoppers.
             </p>
           </div>
         ) : (
