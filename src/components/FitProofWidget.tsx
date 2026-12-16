@@ -135,11 +135,16 @@ export function FitProofWidget({
   };
 
   const handleReviewCreated = (review: FitReview) => {
+    const nextReviews = [review, ...reviews];
     onReviewAdded(review);
+    const nextH = review.heightCm ?? heightCm;
+    const nextW = review.weightKg ?? weightKg;
     if (review.heightCm && review.weightKg) {
       setHeightCm(review.heightCm);
       setWeightKg(review.weightKg);
     }
+    const updated = calculateFitMatch(nextReviews, availableSizes, nextH, nextW);
+    onRecommendedSizeChange?.(updated.recommendedSize);
     setToastMessage("Review saved and live across Storefront & Embed API!");
     setTimeout(() => setToastMessage(null), 4000);
   };

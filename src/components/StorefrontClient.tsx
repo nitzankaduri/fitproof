@@ -11,6 +11,7 @@ import {
   Star,
   Truck,
 } from "lucide-react";
+import { recommendSize } from "@/lib/recommendSize";
 import type { FitReview, Product, SizeCode } from "@/lib/types";
 import { AddProductModal } from "./AddProductModal";
 import { FitProofWidget } from "./FitProofWidget";
@@ -29,16 +30,19 @@ export function StorefrontClient({
     initialProducts[0]?.id ?? ""
   );
   const [reviews, setReviews] = useState<FitReview[]>(initialReviews);
-  const [selectedSize, setSelectedSize] = useState<SizeCode>(
-    initialProducts[0]?.availableSizes[2] ??
-      initialProducts[0]?.availableSizes[0] ??
-      "M"
+  const initialProduct = initialProducts[0];
+  const initialProductReviews = initialReviews.filter(
+    (r) => r.productId === initialProduct?.id
   );
-  const [recommendedSize, setRecommendedSize] = useState<SizeCode>(
-    initialProducts[0]?.availableSizes[2] ??
-      initialProducts[0]?.availableSizes[0] ??
-      "M"
-  );
+  const initialRec = recommendSize(
+    176,
+    73,
+    initialProductReviews,
+    initialProduct?.availableSizes
+  ).recommendedSize;
+
+  const [selectedSize, setSelectedSize] = useState<SizeCode>(initialRec);
+  const [recommendedSize, setRecommendedSize] = useState<SizeCode>(initialRec);
   const [addedToBag, setAddedToBag] = useState(false);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
 
@@ -66,7 +70,15 @@ export function StorefrontClient({
 
   const handleSelectProduct = (product: Product) => {
     setSelectedProductId(product.id);
-    setSelectedSize(product.availableSizes[0] ?? "M");
+    const nextReviews = reviews.filter((r) => r.productId === product.id);
+    const nextRec = recommendSize(
+      176,
+      73,
+      nextReviews,
+      product.availableSizes
+    ).recommendedSize;
+    setRecommendedSize(nextRec);
+    setSelectedSize(nextRec);
     setAddedToBag(false);
   };
 
