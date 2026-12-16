@@ -31,6 +31,7 @@ interface FitProofWidgetProps {
   reviews: FitReview[];
   selectedSize: SizeCode;
   onSelectSize: (size: SizeCode) => void;
+  onRecommendedSizeChange?: (size: SizeCode) => void;
   onReviewAdded: (review: FitReview) => void;
 }
 
@@ -62,6 +63,7 @@ export function FitProofWidget({
   reviews,
   selectedSize,
   onSelectSize,
+  onRecommendedSizeChange,
   onReviewAdded,
 }: FitProofWidgetProps) {
   const [heightCm, setHeightCm] = useState(176);
@@ -114,17 +116,21 @@ export function FitProofWidget({
     const exactOrdered = matchResult.matches;
     const rest = reviews.filter((r) => !exactIds.has(r.id));
     return [...exactOrdered, ...rest];
-  }, [onlyBodyMatches, matchResult.matches, reviews]);
+  }, [onlyBodyMatches, matchResult.matches, matchResult.matchMetaById, reviews]);
 
   const handleHeightChange = (next: number) => {
     const clamped = Math.min(205, Math.max(145, next));
     setHeightCm(clamped);
+    const updated = calculateFitMatch(reviews, availableSizes, clamped, weightKg);
+    onRecommendedSizeChange?.(updated.recommendedSize);
     trackInteraction("slider_change");
   };
 
   const handleWeightChange = (next: number) => {
     const clamped = Math.min(125, Math.max(42, next));
     setWeightKg(clamped);
+    const updated = calculateFitMatch(reviews, availableSizes, heightCm, clamped);
+    onRecommendedSizeChange?.(updated.recommendedSize);
     trackInteraction("slider_change");
   };
 
@@ -245,70 +251,9 @@ export function FitProofWidget({
         </div>
       )}
 
-      {/* Always-On 3-Tier Size Recommendation Card (Right Above Sliders & Reviews) */}
-      <div
-        className={`mt-4 rounded-xl border p-4 shadow-xs ${
-          matchResult.tier === "exact"
-            ? "border-emerald-300 bg-emerald-50/80"
-            : matchResult.tier === "nearest"
-              ? "border-teal-300 bg-teal-50/70"
-              : "border-stone-200 bg-stone-50"
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 font-mono text-lg font-bold text-white shadow-xs">
-              {matchResult.recommendedSize}
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-sm font-semibold text-stone-900">
-                  Recommended Size:{" "}
-                  <span className="text-emerald-800">
-                    {matchResult.recommendedSize}
-                  </span>
-                </p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                  <Sparkles className="h-3 w-3" />
-                  {matchResult.tierLabel}
-                </span>
-                <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-stone-600 ring-1 ring-stone-200">
-                  {matchResult.confidenceLevel}
-                </span>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-stone-700">
-                {matchResult.recommendationNote}
-              </p>
-              <p className="mt-1 text-[11px] text-stone-500">
-                Method:{" "}
-                {matchResult.tier === "exact"
-                  ? `Exact body match within ±${HEIGHT_TOLERANCE_CM}cm & ±${WEIGHT_TOLERANCE_KG}kg`
-                  : matchResult.tier === "nearest"
-                    ? "Nearest-neighbor body distance + fit adjustment"
-                    : "Height/weight sizing chart + product fit consensus"}
-              </p>
-            </div>
-          </div>
-
-          {selectedSize !== matchResult.recommendedSize ? (
-            <button
-              type="button"
-              onClick={() => onSelectSize(matchResult.recommendedSize)}
-              className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
-            >
-              Select Size {matchResult.recommendedSize}
-            </button>
-          ) : (
-            <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
-              Size {selectedSize} Selected ✓
-            </span>
-          )}
-        </div>
-      </div>
-
       {/* Overall Fit Breakdown Bar (from ALL reviews) */}
       {reviews.length > 0 && (
-        <div className="mt-3 rounded-xl border border-stone-100 bg-stone-50/70 p-3">
+        <div className="mt-4 rounded-xl border border-stone-100 bg-stone-50/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-stone-800">
               Overall Fit Consensus ({matchResult.overallStats.averageRating} ★ across{" "}
@@ -410,6 +355,59 @@ export function FitProofWidget({
             onChange={(e) => handleWeightChange(Number(e.target.value))}
             className="fitproof-slider mt-2.5 w-full"
           />
+        </div>
+      </div>
+
+      {/* Prominent Recommended Size Card directly beneath sliders & above review cards */}
+      <div
+        className={`mt-3 rounded-xl border p-4 shadow-xs ${
+          matchResult.tier === "Exact Body Match"
+            ? "border-emerald-300 bg-emerald-50/85"
+            : matchResult.tier === "Closest Body Match"
+              ? "border-teal-300 bg-teal-50/75"
+              : "border-stone-300 bg-stone-100/80"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-stone-900 font-mono text-lg font-bold text-white shadow-xs">
+              {matchResult.recommendedSize}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-sm font-bold text-stone-900">
+                  Recommended Size:{" "}
+                  <span className="text-emerald-800">
+                    {matchResult.recommendedSize}
+                  </span>
+                </p>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                  <Sparkles className="h-3 w-3" />
+                  {matchResult.tier}
+                </span>
+                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-stone-600 ring-1 ring-stone-200">
+                  {matchResult.confidence} Confidence
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-stone-700">
+                {matchResult.explanation}
+              </p>
+            </div>
+          </div>
+
+          {selectedSize !== matchResult.recommendedSize ? (
+            <button
+              type="button"
+              onClick={() => onSelectSize(matchResult.recommendedSize)}
+              className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
+            >
+              Select Size {matchResult.recommendedSize}
+            </button>
+          ) : (
+            <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+              Size {selectedSize} Selected ✓
+            </span>
+          )}
         </div>
       </div>
 

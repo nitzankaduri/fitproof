@@ -34,6 +34,11 @@ export function StorefrontClient({
       initialProducts[0]?.availableSizes[0] ??
       "M"
   );
+  const [recommendedSize, setRecommendedSize] = useState<SizeCode>(
+    initialProducts[0]?.availableSizes[2] ??
+      initialProducts[0]?.availableSizes[0] ??
+      "M"
+  );
   const [addedToBag, setAddedToBag] = useState(false);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
 
@@ -248,18 +253,30 @@ export function StorefrontClient({
             <div className="mt-2.5 flex flex-wrap gap-2.5">
               {activeProduct.availableSizes.map((size) => {
                 const isSelected = selectedSize === size;
+                const isRecommended = recommendedSize === size;
                 return (
                   <button
                     key={size}
                     type="button"
                     onClick={() => handleSizeClick(size)}
-                    className={`min-w-16 flex-1 rounded-xl border py-3 font-mono text-sm font-semibold transition ${
+                    className={`relative min-w-16 flex-1 rounded-xl border py-3 font-mono text-sm font-semibold transition ${
                       isSelected
                         ? "border-stone-900 bg-stone-900 text-white shadow-sm"
-                        : "border-stone-200 bg-white text-stone-800 hover:border-stone-400"
+                        : isRecommended
+                          ? "border-emerald-500 bg-emerald-50/70 text-emerald-950 ring-1 ring-emerald-300"
+                          : "border-stone-200 bg-white text-stone-800 hover:border-stone-400"
                     }`}
                   >
-                    {size}
+                    <span>{size}</span>
+                    {isRecommended && (
+                      <span
+                        className={`block text-[9px] font-sans font-semibold tracking-tight ${
+                          isSelected ? "text-emerald-300" : "text-emerald-700"
+                        }`}
+                      >
+                        FitProof Pick
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -274,6 +291,11 @@ export function StorefrontClient({
             reviews={productReviews}
             selectedSize={selectedSize}
             onSelectSize={handleSizeClick}
+            onRecommendedSizeChange={(nextRec) => {
+              setRecommendedSize(nextRec);
+              setSelectedSize(nextRec);
+              setAddedToBag(false);
+            }}
             onReviewAdded={(newReview) =>
               setReviews((prev) => [newReview, ...prev])
             }

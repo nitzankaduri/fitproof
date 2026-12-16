@@ -103,10 +103,10 @@
   }
 
   function computeBodyMatch(reviews, hVal, wVal, availableSizes, stats) {
-    var hasH = hVal !== "" && !isNaN(Number(hVal));
-    var hasW = wVal !== "" && !isNaN(Number(wVal));
-    var targetH = hasH ? Number(hVal) : 175;
-    var targetW = hasW ? Number(wVal) : 72;
+    var hasH = hVal !== "" && !isNaN(Number(hVal)) && Number(hVal) > 0;
+    var hasW = wVal !== "" && !isNaN(Number(wVal)) && Number(wVal) > 0;
+    var targetH = hasH ? Number(hVal) : 176;
+    var targetW = hasW ? Number(wVal) : 73;
     var matchedIds = {};
     var matches = [];
     var bodyTagged = [];
@@ -118,12 +118,7 @@
         var wDiff = r.weightKg - targetW;
         var dist = Math.sqrt((hDiff / 5) * (hDiff / 5) + (wDiff / 6) * (wDiff / 6));
         bodyTagged.push({ review: r, dist: dist });
-      }
-      if (hasH || hasW) {
-        var hOk = !hasH || (r.heightCm != null && Math.abs(r.heightCm - targetH) <= 5);
-        var wOk = !hasW || (r.weightKg != null && Math.abs(r.weightKg - targetW) <= 6);
-        var hasOne = (hasH && r.heightCm != null) || (hasW && r.weightKg != null);
-        if (hasOne && hOk && wOk) {
+        if (Math.abs(hDiff) <= 5 && Math.abs(wDiff) <= 6) {
           matchedIds[r.id] = true;
           matches.push(r);
         }
@@ -134,11 +129,7 @@
       return a.dist - b.dist;
     });
 
-    if (!hasH && !hasW) {
-      return { active: false, matchedIds: {}, matches: [], recText: null, tierLabel: null };
-    }
-
-    // Tier 1: Exact Body Match
+    // Tier 1: Exact Body Match (±5cm & ±6kg)
     if (matches.length > 0) {
       var sizeCounts = {};
       var topSize = matches[0].sizeBought;
@@ -153,43 +144,36 @@
       }
       var smallC = 0;
       var largeC = 0;
-      var ttsC = 0;
       for (var k = 0; k < matches.length; k++) {
-        if (matches[k].sizeBought === topSize) {
-          if (matches[k].fitFeedback === "Runs Small") smallC++;
-          else if (matches[k].fitFeedback === "Runs Large") largeC++;
-          else ttsC++;
-        }
+        if (matches[k].fitFeedback === "Runs Small") smallC++;
+        else if (matches[k].fitFeedback === "Runs Large") largeC++;
       }
-      var delta = smallC > ttsC && smallC >= largeC ? 1 : largeC > ttsC && largeC > smallC ? -1 : 0;
+      var delta = smallC > matches.length / 2 ? 1 : largeC > matches.length / 2 ? -1 : 0;
       var recSize = shiftEmbedSize(topSize, delta, availableSizes);
       var pct = Math.round((topCount / matches.length) * 100);
+      var exp1 =
+        delta === 0
+          ? pct + "% of " + matches.length + " matching shoppers within ±5cm & ±6kg bought Size " + recSize + "."
+          : pct + "% of matching shoppers bought " + topSize + ", adjusted to Size " + recSize + " for fit feedback.";
       return {
         active: true,
         matchedIds: matchedIds,
         matches: matches,
-        tierLabel: "Exact Body Match",
-        recText:
-          "Recommended Size: " +
-          recSize +
-          " (" +
-          pct +
-          "% of " +
-          matches.length +
-          " matching shoppers bought " +
-          topSize +
-          ")",
+        recommendedSize: recSize,
+        tier: "Exact Body Match",
+        confidence: "High",
+        explanation: exp1,
       };
     }
 
-    // Tier 2: Nearest Neighbor Match
+    // Tier 2: Closest Body Match (Nearest Neighbor)
     if (bodyTagged.length > 0) {
       var nearest = bodyTagged[0].review;
       var hD = targetH - nearest.heightCm;
       var wD = targetW - nearest.weightKg;
       var shift = 0;
-      if (wD >= 8 || (wD >= 5 && hD >= 6) || hD >= 10) shift += 1;
-      else if (wD <= -8 || (wD <= -5 && hD <= -6) || hD <= -10) shift -= 1;
+      if (wD > 8 || hD > 7) shift += 1;
+      else if (wD < -8 || hD < -7) shift -= 1;
       if (nearest.fitFeedback === "Runs Small") shift += 1;
       else if (nearest.fitFeedback === "Runs Large") shift -= 1;
       shift = Math.max(-1, Math.min(1, shift));
@@ -198,53 +182,40 @@
         active: true,
         matchedIds: matchedIds,
         matches: [],
-        tierLabel: "Closest Build Match",
-        recText:
-          "Recommended Size: " +
-          nearRec +
-          " (Based on closest fit: " +
+        recommendedSize: nearRec,
+        tier: "Closest Body Match",
+        confidence: "Medium",
+        explanation:
+          "Based on closest reviewer (" +
           nearest.authorName +
           ", " +
           nearest.heightCm +
           "cm / " +
           nearest.weightKg +
-          "kg wore " +
-          nearest.sizeBought +
-          ", plus overall fit feedback)",
+          "kg) and overall fit feedback",
       };
     }
 
-    // Tier 3: Smart Fit Estimate (Body Chart + Consensus)
-    var frameIdx = (targetH - 155) / 8 + (targetW - 52) / 10;
-    var baseChart =
-      frameIdx < 1.0
-        ? "XS"
-        : frameIdx < 2.2
-          ? "S"
-          : frameIdx < 3.4
-            ? "M"
-            : frameIdx < 4.7
-              ? "L"
-              : frameIdx < 6.0
-                ? "XL"
-                : "XXL";
+    // Tier 3: Smart Fit Estimate (BMI + Height + >50% Fit Consensus)
+    var bmi = targetW / Math.pow(targetH / 100, 2);
+    var hBand = targetH < 163 ? 0 : targetH < 171 ? 1 : targetH < 179 ? 2 : targetH < 186 ? 3 : targetH < 193 ? 4 : 5;
+    var bBand = bmi < 19 ? 0 : bmi < 21.5 ? 1 : bmi < 24.5 ? 2 : bmi < 27.5 ? 3 : bmi < 31 ? 4 : 5;
+    var cIdx = Math.min(5, Math.max(0, Math.round(hBand * 0.4 + bBand * 0.6)));
+    var baseChart = FULL_LADDER[cIdx] || "M";
     var fb = stats && stats.fitBreakdown;
     var cDelta = 0;
-    if (fb && fb.runsSmall.count > fb.trueToSize.count && fb.runsSmall.count > fb.runsLarge.count) {
-      cDelta = 1;
-    } else if (fb && fb.runsLarge.count > fb.trueToSize.count && fb.runsLarge.count > fb.runsSmall.count) {
-      cDelta = -1;
-    }
+    if (fb && fb.runsSmall.percentage > 50) cDelta = 1;
+    else if (fb && fb.runsLarge.percentage > 50) cDelta = -1;
     var estSize = shiftEmbedSize(baseChart, cDelta, availableSizes);
     return {
       active: true,
       matchedIds: matchedIds,
       matches: [],
-      tierLabel: "Smart Fit Estimate",
-      recText:
-        "Recommended Size: " +
-        estSize +
-        " (Estimated from your build + overall product fit consensus)",
+      recommendedSize: estSize,
+      tier: "Smart Fit Estimate",
+      confidence: "Standard",
+      explanation:
+        "Calculated from your height/weight profile and overall customer fit consensus",
     };
   }
 
@@ -463,16 +434,6 @@
         html += "</div>";
       }
 
-      if (bodyMatch.recText) {
-        html +=
-          "<div class='fp-rec' id='fp-rec-banner'>" +
-          (bodyMatch.tierLabel
-            ? "<strong>[" + escapeHtml(bodyMatch.tierLabel) + "]</strong> "
-            : "") +
-          escapeHtml(bodyMatch.recText) +
-          "</div>";
-      }
-
       // Body-match sliders & controls
       html += "<div class='fp-controls'>";
       html +=
@@ -497,6 +458,17 @@
         "</button>";
       html += "<button type='button' id='fp-reset' class='fp-btn'>Reset</button>";
       html += "</div>";
+
+      // Prominent Recommended Size Card directly beneath sliders & above review cards
+      html +=
+        "<div class='fp-rec' id='fp-rec-banner'>" +
+        "<strong>Recommended Size: " +
+        escapeHtml(bodyMatch.recommendedSize) +
+        "</strong> · [" +
+        escapeHtml(bodyMatch.tier) +
+        "] — " +
+        escapeHtml(bodyMatch.explanation) +
+        "</div>";
 
       // Reviews Grid
       if (displayed.length === 0) {
@@ -645,11 +617,14 @@
           product.availableSizes || ["XS", "S", "M", "L", "XL"],
           stats
         );
-        if (recBanner && nextMatch.recText) {
+        if (recBanner) {
           recBanner.innerHTML =
-            (nextMatch.tierLabel
-              ? "<strong>[" + escapeHtml(nextMatch.tierLabel) + "]</strong> "
-              : "") + escapeHtml(nextMatch.recText);
+            "<strong>Recommended Size: " +
+            escapeHtml(nextMatch.recommendedSize) +
+            "</strong> · [" +
+            escapeHtml(nextMatch.tier) +
+            "] — " +
+            escapeHtml(nextMatch.explanation);
         }
       }
 
